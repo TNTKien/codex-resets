@@ -20,7 +20,7 @@ The app reads the public `codex-resets.com` API, normalizes reset telemetry, ren
 - Global **Request Reset** counter with animated count-up display
 - Live request updates over a hibernatable Durable Object WebSocket
 - Request country code from Cloudflare metadata; visitor IP addresses are not persisted
-- Cloudflare D1 archive of normalized reset history
+- Reset telemetry refreshes every minute while the tab is visible and immediately when you return
 
 ## Stack
 
@@ -30,7 +30,6 @@ The app reads the public `codex-resets.com` API, normalizes reset telemetry, ren
 - [Hono](https://hono.dev/)
 - Cloudflare Workers
 - Cloudflare Durable Objects
-- Cloudflare D1
 - Bun
 
 ## Architecture
@@ -50,11 +49,8 @@ Cloudflare Worker + Hono
   │     ├── /api/v1/status
   │     └── /api/v1/resets
   │
-  ├── Durable Object: BEG_COUNTER
-  │     └── per-reset-cycle global request counter
-  │
-  └── D1: CODEX_RESETS
-        └── archived normalized reset events
+  └── Durable Object: BEG_COUNTER
+        └── per-reset-cycle global request counter
 ```
 
 Reset telemetry is cached at the Cloudflare edge for 60 seconds. The worker reads up to three pages of reset history (100 items per page), sanitizes/normalizes the upstream response, and derives interval statistics when necessary.
@@ -70,9 +66,9 @@ bun install
 bun run dev
 ```
 
-`bun run dev` starts the Astro development server. It is useful for frontend work, but Cloudflare Worker routes, Durable Objects, and D1 are not provided by the plain Astro dev server.
+`bun run dev` starts the Astro development server for frontend work.
 
-To build the site and run it through Wrangler with the Worker APIs:
+Use the Wrangler preview to run the site with the Worker routes and Durable Object locally.
 
 ```bash
 bun run preview
@@ -82,6 +78,7 @@ Other useful commands:
 
 ```bash
 bun run check
+bun test
 bun run build
 bun run deploy
 ```
@@ -90,7 +87,7 @@ bun run deploy
 
 ### `GET /api/health`
 
-Basic Worker health response and D1 binding state.
+Returns the Worker health status and service name.
 
 ### `GET /api/resets`
 
@@ -147,34 +144,6 @@ GET https://codex-resets.com/api/v1/resets
 
 Forecast/watch information comes from the upstream community-maintained data and should not be interpreted as an OpenAI commitment.
 
-## D1 history archive
-
-The current Cloudflare configuration uses the D1 binding:
-
-```text
-CODEX_RESETS
-```
-
-`GET /api/resets` asynchronously upserts normalized reset events into `reset_events`. D1 is used as an archive; the live dashboard still reads current telemetry from the upstream API.
-
-The schema is defined in:
-
-```text
-migrations/0001_reset_history.sql
-```
-
-If you fork the project, create your own database:
-
-```bash
-bunx wrangler d1 create codex-resets
-```
-
-Then replace the D1 `database_id` in `wrangler.jsonc` while keeping the `CODEX_RESETS` binding, and apply the migration:
-
-```bash
-bunx wrangler d1 migrations apply codex-resets --remote
-```
-
 ## Cloudflare deployment
 
 Authenticate once:
@@ -206,9 +175,6 @@ worker/
   index.ts            Hono routes and asset fallback
   upstream.ts         upstream fetching + normalization
   beg-counter.ts      Durable Object + hibernating WebSocket counter
-
-migrations/
-  0001_reset_history.sql
 
 wrangler.jsonc        Cloudflare bindings and deployment config
 ```
