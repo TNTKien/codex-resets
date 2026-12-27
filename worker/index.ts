@@ -7,7 +7,6 @@ export { BegCounter };
 type Env = {
   ASSETS: Fetcher;
   BEG_COUNTER: DurableObjectNamespace;
-  CODEX_RESETS?: D1Database;
 };
 
 type WaitUntilContext = {
@@ -69,43 +68,14 @@ function durableRequest(
   return new Request(`https://beg-counter${path}`, { method, headers });
 }
 
-async function archiveResets(db: D1Database, snapshot: ResetSnapshot) {
-  if (!snapshot.resets.length) return;
-  const sql = `INSERT INTO reset_events
-    (id, announced_at, reset_type, text, source_type, source_author, source_url, synced_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(id) DO UPDATE SET
-      announced_at=excluded.announced_at,
-      reset_type=excluded.reset_type,
-      text=excluded.text,
-      source_type=excluded.source_type,
-      source_author=excluded.source_author,
-      source_url=excluded.source_url,
-      synced_at=CURRENT_TIMESTAMP`;
-
-  await db.batch(snapshot.resets.map(item => db.prepare(sql).bind(
-    item.id,
-    item.announcedAt,
-    item.resetType,
-    item.text,
-    item.source?.type ?? null,
-    item.source?.author ?? null,
-    item.source?.url ?? null,
-  )));
-}
-
 app.get('/api/health', c => c.json({
   ok: true,
   service: 'codex-resets',
-  d1: Boolean(c.env.CODEX_RESETS),
 }));
 
 app.get('/api/resets', async c => {
   try {
     const snapshot = await resetSnapshot(c.req.raw, c.executionCtx);
-    if (c.env.CODEX_RESETS) {
-      c.executionCtx.waitUntil(archiveResets(c.env.CODEX_RESETS, snapshot));
-    }
     return Response.json(snapshot, {
       headers: {
         'cache-control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=300',

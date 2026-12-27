@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ActiveWatch, ResetEvent, ResetSnapshot, ScheduledReset } from '../../worker/upstream';
 import BegPanel from './BegPanel';
+import { startDashboardPolling } from './reset-polling';
 import {
   DiamondLoader,
   EndfieldButton,
@@ -10,59 +12,19 @@ import {
   TacticalPanel,
 } from './reend/ReEnd';
 
-type ResetType = 'regular' | 'banked';
-type ResetSource = { type: string; author: string | null; url: string };
-type ResetEvent = { id: string; resetType: ResetType; announcedAt: string; text: string; source: ResetSource | null };
-type ScheduledReset = ResetEvent & { status: string; scheduledFor: string | null };
-type ActiveWatch = {
-  level: string;
-  chancePercent: number | null;
-  forecastWindow: string;
-  observedAt: string;
-  expiresAt: string;
-  text: string;
-  source: ResetSource | null;
-};
-type Snapshot = {
-  source: string;
-  fetchedAt: string;
-  latestReset: ResetEvent | null;
-  scheduledReset: ScheduledReset | null;
-  activeWatch: ActiveWatch | null;
-  stats: { total: number; avgIntervalDays: number | null; longestIntervalDays: number | null };
-  resets: ResetEvent[];
-};
-
 export default function ResetDashboard() {
-  const [data, setData] = useState<Snapshot | null>(null);
+  const [data, setData] = useState<ResetSnapshot | null>(null);
   const [error, setError] = useState(false);
   const [now, setNow] = useState(Date.now());
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const response = await fetch('/api/resets');
-        if (!response.ok) throw new Error('unavailable');
-        const next = await response.json() as Snapshot;
-        if (!cancelled) {
-          setData(next);
-          setError(false);
-        }
-      } catch {
-        if (!cancelled) setError(true);
-      }
-    };
-
-    load();
-    const refresh = window.setInterval(load, 60_000);
-    const clock = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(refresh);
-      clearInterval(clock);
-    };
-  }, []);
+  useEffect(() => startDashboardPolling({
+    onSnapshot(next) {
+      setData(next);
+      setError(false);
+    },
+    onError: () => setError(true),
+    onTick: () => setNow(Date.now()),
+  }), []);
 
   if (!data) {
     return <TacticalPanel
